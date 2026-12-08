@@ -112,6 +112,7 @@ export interface EstadoProveedorReporte {
   diasPorVencer:number|null;
   entregables:string;
   modulos:string;
+  puntajesModulos?:Record<string,number|null>;
   documentosEntregables:DocumentoEntregable[];
 }
 export interface ReporteEstadoProveedores { rows:EstadoProveedorReporte[] }

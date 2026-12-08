@@ -8,6 +8,7 @@ const red = 'D51B1F';
 
 function dateValue(value: unknown) {
   if (!value) return '';
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? '' : new Date(value.getFullYear(), value.getMonth(), value.getDate());
   const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime()) ? String(value) : date;
 }
@@ -44,7 +45,7 @@ export async function buildOperationalWorkbook(report: OperationalReport, select
   worksheet.getRow(5).height = 10;
   const headerRow = worksheet.getRow(6);
   headerRow.values = columns.map((column) => column.label);
-  headerRow.height = 30;
+  headerRow.height = 34;
   headerRow.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${navy}` } };

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../services/api';
+import { substatusLabel } from '../../services/statusLabels';
 import type { AuthUser, CatalogoEstadoGrupo, CatalogoEstadoOpcion, ConfiguracionHomologacion, Proveedor, TransicionDisponible } from '../../types';
 
 interface Props {
@@ -94,11 +95,15 @@ function StatusChangePopover({ providerId, providerName, anchor, companyId, conf
   }, [anchor.x, anchor.y, selectedTransition, workflow, loading, message]);
 
   const transitions = useMemo(() => new Map((workflow?.transicionesDisponibles || []).map((item) => [item.codigo, item])), [workflow]);
+  const [chosenStatus, setChosenStatus] = useState('');
+  // Solo se muestran los Status que tienen algún Sub-Status disponible para el rol, y de ellos solo los Sub-Status aplicables.
+  const availableGroups = useMemo(() => (workflow?.catalogoEstados || []).filter((group) => group.substatuses.some((option) => option.transitionCodes.some((code) => transitions.has(code)))), [workflow, transitions]);
+  const activeGroup = availableGroups.find((group) => group.status === chosenStatus) || availableGroups.find((group) => group.status === workflow?.provider.flujo?.estado) || availableGroups[0];
   const currentStatus = workflow?.provider.flujo?.estado;
   const currentSubstatus = workflow?.provider.flujo?.subestado;
   const currentSubstatusLabel = useMemo(() => {
     const match = (workflow?.catalogoEstados || []).flatMap((group) => group.substatuses).find((option) => option.substatus === currentSubstatus);
-    return match?.label ?? (currentSubstatus ? currentSubstatus.replace(/_/g, ' ').toLowerCase() : '');
+    return match?.label ?? substatusLabel(currentSubstatus);
   }, [workflow, currentSubstatus]);
   const executives = useMemo(() => users.filter((user) => user.role === 'ejecutiva'), [users]);
   const inspectors = useMemo(() => users.filter((user) => user.role === 'inspector'), [users]);
@@ -160,29 +165,24 @@ function StatusChangePopover({ providerId, providerName, anchor, companyId, conf
       <p className="status-popover-current">Status actual: <strong>{currentStatus === 'PENDIENTE_INSCRIPCION' ? 'Pendiente de inscripción' : currentStatus === 'INSCRITO' ? 'Inscrito' : currentStatus === 'HOMOLOGADO' ? 'Homologado' : 'Sin status'}</strong>{currentSubstatus ? <> · Sub-Status actual: <strong>{currentSubstatusLabel}</strong></> : null}</p>
       {message ? <p className="form-error" role="alert">{message}</p> : null}
       {!loading && transitions.size === 0 ? <p className="status-popover-hint">En esta etapa el cambio lo gestiona otra área del proceso (Inspecciones). Tu rol no tiene cambios disponibles.</p> : null}
-      {selectedTransition ? null : loading ? <p className="secondary-text">Cargando status disponibles...</p> : (
+      {selectedTransition ? null : loading ? <p className="secondary-text">Cargando status disponibles...</p> : availableGroups.length ? (
         <div className="status-popover-body">
-          {(workflow?.catalogoEstados || []).map((group) => (
-            <section key={group.status} className="status-group">
-              <h4>{group.label}</h4>
-              <ul>
-                {group.substatuses.map((option) => {
-                  const available = option.transitionCodes.some((code) => transitions.has(code));
-                  const isCurrent = option.substatus === currentSubstatus;
-                  return (
-                    <li key={option.substatus}>
-                      <button type="button" className={`status-option${isCurrent ? ' current' : ''}${available ? '' : ' disabled'}`} disabled={!available || busy} title={available ? undefined : option.automatic ? 'Actualización automática del sistema.' : 'No disponible desde el estado actual.'} onClick={() => pickOption(option)}>
-                        <span>{option.label}</span>
-                        {isCurrent ? <small>Actual</small> : available ? null : <small>{option.automatic ? 'Automático' : 'No disponible'}</small>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
+          <label className="status-popover-field">Status
+            <select value={activeGroup?.status || ''} onChange={(event) => setChosenStatus(event.target.value)}>
+              {availableGroups.map((group) => <option key={group.status} value={group.status}>{group.label}</option>)}
+            </select>
+          </label>
+          <div className="status-popover-field">Sub-Status
+            <ul>
+              {(activeGroup?.substatuses || []).filter((option) => option.transitionCodes.some((code) => transitions.has(code))).map((option) => (
+                <li key={option.substatus}>
+                  <button type="button" className="status-option" disabled={busy} onClick={() => pickOption(option)}><span>{option.label}</span></button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
-      )}
+      ) : null}
       {selectedTransition ? (
         <form className="status-popover-form" onSubmit={applyTransition}>
           <h4>{selectedTransition.etiqueta}</h4>

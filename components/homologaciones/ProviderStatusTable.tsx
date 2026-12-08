@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../src/auth/AuthContext';
-import { buildStatusColumns, downloadStatusWorkbook, filterStatusRows, formatStatusValue, searchableStatusColumns, optionalStatusColumnKeys, rawStatusValue, visibleStatusColumns, type StatusColumnKey } from '../../services/statusTable';
+import { buildStatusColumns, downloadStyledStatusWorkbook, filterStatusRows, formatStatusValue, searchableStatusColumns, rawStatusValue, visibleStatusColumns, type StatusColumnKey } from '../../services/statusTable';
 import type { ConfiguracionHomologacion, EstadoProveedorReporte } from '../../types';
 import DeliverablesModal from './DeliverablesModal';
 import StatusChangePopover from './StatusChangePopover';
@@ -22,7 +22,7 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
   const [allRows, setRows] = useState<EstadoProveedorReporte[]>([]);
   const [search, setSearch] = useState('');
   const [searchField, setSearchField] = useState('');
-  const [selectedOptional, setSelectedOptional] = useState<StatusColumnKey[]>([...optionalStatusColumnKeys]);
+  const [hiddenColumns, setHiddenColumns] = useState<StatusColumnKey[]>([]);
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const selectedProvider = useMemo(() => allRows.find((row) => row.id === selectedProviderId) ?? null, [allRows, selectedProviderId]);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -54,21 +54,22 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
     };
   }, [filterOpen]);
 
-  const definitions = useMemo(() => buildStatusColumns(filterLabels), [filterLabels]);
+  const definitions = useMemo(() => buildStatusColumns(filterLabels, configuration.evaluationModules || []), [filterLabels, configuration.evaluationModules]);
   const optionalColumns = useMemo(() => definitions.filter((column) => !column.fixed), [definitions]);
+  const selectedOptional = useMemo(() => optionalColumns.filter((column) => !hiddenColumns.includes(column.key)).map((column) => column.key), [optionalColumns, hiddenColumns]);
   const columns = useMemo(() => visibleStatusColumns(selectedOptional, definitions), [selectedOptional, definitions]);
   const searchColumns = useMemo(() => searchableStatusColumns(definitions), [definitions]);
   const rows = useMemo(() => filterStatusRows(allRows, search, definitions, searchField), [allRows, search, definitions, searchField]);
 
   const toggleColumn = (key: StatusColumnKey) => {
-    setSelectedOptional((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
+    setHiddenColumns((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
   };
 
   const exportWorkbook = async () => {
     if (!rows.length) return;
     setExporting(true); setMessage('');
     try {
-      const columnCount = await downloadStatusWorkbook(rows, selectedOptional, processCode, definitions);
+      const columnCount = await downloadStyledStatusWorkbook(rows, selectedOptional, processId, processCode, definitions);
       setMessage(`Excel descargado con ${columnCount} columnas seleccionadas y ${rows.length} proveedor(es).`);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'No se pudo generar el archivo Excel.'); }
     finally { setExporting(false); }
@@ -88,8 +89,8 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
               <div id="status-column-filter" className="status-filter-popover">
                 <p className="fixed-column-note"><strong>Columnas fijas:</strong> Nro, RUC y Razón Social.</p>
                 <div className="column-selector-actions">
-                  <button type="button" onClick={() => setSelectedOptional([...optionalStatusColumnKeys])}>Mostrar todas</button>
-                  <button type="button" onClick={() => setSelectedOptional([])}>Solo columnas fijas</button>
+                  <button type="button" onClick={() => setHiddenColumns([])}>Mostrar todas</button>
+                  <button type="button" onClick={() => setHiddenColumns(optionalColumns.map((column) => column.key))}>Solo columnas fijas</button>
                 </div>
                 <div className="column-option-grid" role="group" aria-label="Seleccionar columnas opcionales">
                   {optionalColumns.map((column) => <label key={column.key}><input type="checkbox" checked={selectedOptional.includes(column.key)} onChange={() => toggleColumn(column.key)} />{column.label}</label>)}

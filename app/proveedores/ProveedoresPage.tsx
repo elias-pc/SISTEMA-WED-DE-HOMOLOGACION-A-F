@@ -64,7 +64,7 @@ function ProveedoresPage() {
   const exportProviders = async () => {
     if (!proveedoresFiltrados.length) return;
     setExporting(true); setMessage('');
-    try { await downloadProvidersWorkbook(proveedoresFiltrados, selectedEmpresa?.configuracionHomologacion.filters || [], selectedProceso?.codigo || ''); setMessage(`Excel descargado con ${proveedoresFiltrados.length} proveedor(es).`); }
+    try { await downloadProvidersWorkbook(proveedoresFiltrados, selectedEmpresa?.configuracionHomologacion.filters || [], selectedProceso?.codigo || '', selectedProceso?.id); setMessage(`Excel descargado con ${proveedoresFiltrados.length} proveedor(es).`); }
     catch (error) { setMessage(error instanceof Error ? error.message : 'No se pudo generar el archivo Excel.'); }
     finally { setExporting(false); }
   };

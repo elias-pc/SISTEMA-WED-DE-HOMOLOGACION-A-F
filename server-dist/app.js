@@ -23,6 +23,7 @@ app.use(cors((request, callback) => {
     const allowed = !origin || origin === requestOrigin || config.allowedOrigins.includes(origin);
     callback(null, { origin: allowed, credentials: true });
 }));
+app.use('/api/reports/workbook', express.json({ limit: '4mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use(cookieParser());
 app.use((request, response, next) => {

@@ -63,11 +63,12 @@ reportsRouter.get('/status', async (request, response) => {
       CASE WHEN certificate.expires_on IS NULL THEN NULL ELSE (certificate.expires_on-current_date)::int END AS "diasPorVencer",
       CONCAT_WS(', ',NULLIF(documents.deliverables,''),NULLIF(certificate.document_type,'')) AS "entregables",
       COALESCE(certificate.modules,'') AS "modulos",
+      COALESCE(certificate.module_scores,'{}'::jsonb) AS "puntajesModulos",
       documents.deliverable_documents AS "documentosEntregables"
     FROM providers p
     LEFT JOIN LATERAL (SELECT attribute_value FROM provider_attributes WHERE provider_id=p.id AND attribute_key='filtro_1' LIMIT 1) filter_one ON true
     LEFT JOIN LATERAL (SELECT attribute_value FROM provider_attributes WHERE provider_id=p.id AND attribute_key='filtro_2' LIMIT 1) filter_two ON true
-    LEFT JOIN LATERAL (SELECT document_type,opinion,score,issued_on,expires_on,COALESCE((SELECT string_agg(COALESCE(module->>'nombre',module->>'name',module::text),', ') FROM jsonb_array_elements(COALESCE(modules,'[]'::jsonb)) module),'') AS modules FROM provider_certificates WHERE provider_id=p.id ORDER BY expires_on DESC,created_at DESC LIMIT 1) certificate ON true
+    LEFT JOIN LATERAL (SELECT document_type,opinion,score,issued_on,expires_on,COALESCE((SELECT string_agg(COALESCE(module->>'nombre',module->>'name',module::text),', ') FROM jsonb_array_elements(COALESCE(modules,'[]'::jsonb)) module),'') AS modules,(SELECT jsonb_object_agg(COALESCE(module->>'nombre',module->>'name'),CASE WHEN jsonb_typeof(module->'puntaje')='number' THEN module->'puntaje' WHEN (module->>'puntaje') ~ '^-?[0-9]+(\.[0-9]+)?$' THEN to_jsonb((module->>'puntaje')::numeric) ELSE 'null'::jsonb END) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(modules)='array' THEN modules ELSE '[]'::jsonb END) module WHERE jsonb_typeof(module)='object' AND COALESCE(module->>'nombre',module->>'name') IS NOT NULL) AS module_scores FROM provider_certificates WHERE provider_id=p.id ORDER BY expires_on DESC,created_at DESC LIMIT 1) certificate ON true
     LEFT JOIN LATERAL (
       SELECT string_agg(category,', ' ORDER BY created_at DESC) AS document_types,
         string_agg(original_name,', ' ORDER BY created_at DESC) AS deliverables,
@@ -82,15 +83,32 @@ reportsRouter.get('/status', async (request, response) => {
 const reportType = z.enum(operationalReportTypes);
 const operationalQuery = z.object({ processId: z.string().min(1), type: reportType, userId: z.string().min(1).optional() });
 
+const ALL_PROCESSES = 'todos';
+const generalReportRoles = new Set(['administradora', 'jefe_inspecciones']);
+
+/** Procesos visibles para el usuario (para reportes «en general», de todos los clientes). */
+async function accessibleProcessIds(request: AuthenticatedRequest) {
+  const result = request.user.role === 'administradora'
+    ? await pool.query(`SELECT id FROM homologation_processes`)
+    : await pool.query(`SELECT id FROM homologation_processes WHERE company_id=ANY($1::text[])`, [request.user.empresaIds]);
+  return result.rows.map((row) => String(row.id));
+}
+
 async function resolveOperationalReport(request: AuthenticatedRequest) {
   const parsed = operationalQuery.safeParse(request.query);
   if (!parsed.success) return { error: 'Debes indicar proceso y tipo de reporte válidos.', status: 400 } as const;
+  if (parsed.data.processId === ALL_PROCESSES) {
+    if (parsed.data.type !== 'inspecciones' || !generalReportRoles.has(request.user.role)) return { error: 'Este reporte requiere elegir un proceso.', status: 400 } as const;
+    const processIds = await accessibleProcessIds(request);
+    const report = await buildOperationalReport(pool, 'inspecciones', processIds, null, parsed.data.userId || null);
+    return { parsed: parsed.data, executiveId: null, report, general: true } as const;
+  }
   const scope = await scopedProcess(request, parsed.data.processId);
   if ('error' in scope) return { error: scope.error, status: scope.error === 'Proceso no encontrado.' ? 404 : 403 } as const;
   const executiveId = request.user.role === 'ejecutiva' ? request.user.id : null;
-  const userId = executiveId || parsed.data.userId || null;
+  const userId = executiveId || (request.user.role === 'inspector' ? request.user.id : null) || parsed.data.userId || null;
   const report = await buildOperationalReport(pool, parsed.data.type as OperationalReportType, parsed.data.processId, executiveId, userId);
-  return { parsed: parsed.data, scope, executiveId, report } as const;
+  return { parsed: parsed.data, executiveId, report, general: false } as const;
 }
 
 reportsRouter.get('/operational/preview/users', async (request, response) => {
@@ -118,11 +136,37 @@ reportsRouter.get('/operational/export', async (request, response) => {
   if (!selectedColumns.length) return response.status(400).json({ error: 'Selecciona al menos una columna.' });
   const search = typeof request.query.search === 'string' ? request.query.search.trim().toLocaleLowerCase('es-PE') : '';
   const rows = search ? resolved.report.rows.filter((row) => selectedColumns.some((key) => String(row[key] ?? '').toLocaleLowerCase('es-PE').includes(search))) : resolved.report.rows;
-  const context = await pool.query(`SELECT c.trade_name,h.code FROM homologation_processes h JOIN companies c ON c.id=h.company_id WHERE h.id=$1`, [resolved.parsed.processId]);
+  const context = resolved.general ? { rows: [{ trade_name: 'Todos los clientes', code: 'General' }] } : await pool.query(`SELECT c.trade_name,h.code FROM homologation_processes h JOIN companies c ON c.id=h.company_id WHERE h.id=$1`, [resolved.parsed.processId]);
   const title = operationalReportTitles[resolved.report.type];
   const bytes = await buildOperationalWorkbook({ ...resolved.report, rows }, selectedColumns, { title, company: String(context.rows[0]?.trade_name || ''), process: String(context.rows[0]?.code || '') });
   response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   response.setHeader('Content-Disposition', `attachment; filename="${resolved.report.type}-${resolved.parsed.processId}.xlsx"`);
+  response.send(bytes);
+});
+
+const workbookBody = z.object({
+  title: z.string().min(1).max(80),
+  processId: z.string().min(1).optional(),
+  fileName: z.string().min(1).max(120).optional(),
+  columns: z.array(z.object({ key: z.string().min(1).max(80), label: z.string().min(1).max(120), kind: z.enum(['text', 'date', 'number', 'currency']), width: z.number().min(4).max(80) })).min(1).max(80),
+  rows: z.array(z.record(z.string(), z.unknown())).max(20000),
+});
+/** Excel con la identidad de A&F (logo, colores) para tablas que se arman en pantalla. */
+reportsRouter.post('/workbook', async (request, response) => {
+  const parsed = workbookBody.safeParse(request.body);
+  if (!parsed.success) return response.status(400).json({ error: 'Datos de exportación inválidos.' });
+  let company = '', processCode = '';
+  if (parsed.data.processId) {
+    const scope = await scopedProcess(request as AuthenticatedRequest, parsed.data.processId);
+    if ('error' in scope) return response.status(scope.error === 'Proceso no encontrado.' ? 404 : 403).json(scope);
+    const context = await pool.query(`SELECT c.trade_name,h.code FROM homologation_processes h JOIN companies c ON c.id=h.company_id WHERE h.id=$1`, [parsed.data.processId]);
+    company = String(context.rows[0]?.trade_name || ''); processCode = String(context.rows[0]?.code || '');
+  }
+  const { columns, rows, title } = parsed.data;
+  const bytes = await buildOperationalWorkbook({ type: 'directorio', columns, rows }, columns.map((column) => column.key), { title, company, process: processCode });
+  const fileName = (parsed.data.fileName || title).toLocaleLowerCase('es-PE').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reporte';
+  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  response.setHeader('Content-Disposition', `attachment; filename="${fileName}.xlsx"`);
   response.send(bytes);
 });
 

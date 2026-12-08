@@ -1,6 +1,8 @@
 import type { EstadoProveedorReporte } from '../types';
+import { statusLabel, substatusLabel } from './statusLabels';
+import { downloadStyledWorkbook } from './styledExport';
 
-export type StatusColumnKey = 'numero' | Exclude<keyof EstadoProveedorReporte, 'id'>;
+export type StatusColumnKey = 'numero' | Exclude<keyof EstadoProveedorReporte, 'id' | 'puntajesModulos'> | `modulo:${string}`;
 export type StatusColumnKind = 'text' | 'number' | 'date';
 
 export interface StatusColumn {
@@ -11,8 +13,12 @@ export interface StatusColumn {
   width: number;
 }
 
-export function buildStatusColumns(filterLabels: readonly string[] = []): readonly StatusColumn[] {
+export function buildStatusColumns(filterLabels: readonly string[] = [], evaluationModules: readonly string[] = []): readonly StatusColumn[] {
   const [filter1 = 'Filtro'] = filterLabels;
+  // Una columna por cada módulo configurado para la empresa; sin módulos se muestra la columna general.
+  const moduleColumns: StatusColumn[] = evaluationModules.length
+    ? evaluationModules.map((name) => ({ key: `modulo:${name}` as StatusColumnKey, label: name, fixed: false, kind: 'number' as const, width: Math.max(10, Math.min(22, name.length + 4)) }))
+    : [{ key: 'modulos', label: 'Módulos', fixed: false, kind: 'text', width: 28 }];
   return [
   { key: 'numero', label: 'Nro', fixed: true, kind: 'number', width: 6 },
   { key: 'ruc', label: 'RUC', fixed: true, kind: 'text', width: 14 },
@@ -27,8 +33,8 @@ export function buildStatusColumns(filterLabels: readonly string[] = []): readon
   { key: 'fechaVencimiento', label: 'Fecha de Vcto.', fixed: false, kind: 'date', width: 16 },
   { key: 'diasPorVencer', label: 'Días por Vencer', fixed: false, kind: 'number', width: 15 },
   { key: 'entregables', label: 'Entregables', fixed: false, kind: 'text', width: 25 },
-  { key: 'modulos', label: 'Módulos', fixed: false, kind: 'text', width: 28 },
-  ] as const;
+  ...moduleColumns,
+  ];
 }
 
 export const statusColumns = buildStatusColumns();
@@ -42,7 +48,8 @@ export function visibleStatusColumns(selectedOptional: readonly StatusColumnKey[
 
 export function rawStatusValue(row: EstadoProveedorReporte, column: StatusColumn, index: number) {
   if (column.key === 'numero') return index + 1;
-  return row[column.key];
+  if (column.key.startsWith('modulo:')) return row.puntajesModulos?.[column.key.slice('modulo:'.length)] ?? null;
+  return row[column.key as Exclude<StatusColumnKey, 'numero' | `modulo:${string}`>];
 }
 
 export function formatStatusValue(value: unknown, column: StatusColumn) {
@@ -51,10 +58,8 @@ export function formatStatusValue(value: unknown, column: StatusColumn) {
     const [year, month, day] = String(value).slice(0, 10).split('-');
     return year && month && day ? `${day}/${month}/${year}` : String(value);
   }
-  if (column.key === 'estado' || column.key === 'subestado') {
-    const normalized = String(value).replace(/_/g, ' ').toLocaleLowerCase('es-PE');
-    return normalized.charAt(0).toLocaleUpperCase('es-PE') + normalized.slice(1);
-  }
+  if (column.key === 'estado') return statusLabel(String(value));
+  if (column.key === 'subestado') return substatusLabel(String(value));
   return String(value);
 }
 
@@ -107,10 +112,11 @@ export async function downloadStatusWorkbook(rows: readonly EstadoProveedorRepor
 }
 
 const nonSearchableStatusKeys = new Set<string>(['numero', 'entregables', 'modulos']);
+const isModuleColumn = (key: string) => key.startsWith('modulo:');
 
 /** Columnas por las que se puede buscar en el status de proveedores. */
 export function searchableStatusColumns(definitions: readonly StatusColumn[] = statusColumns) {
-  return definitions.filter((column) => !nonSearchableStatusKeys.has(column.key));
+  return definitions.filter((column) => !nonSearchableStatusKeys.has(column.key) && !isModuleColumn(column.key));
 }
 
 /** Filtra filas por texto; si se indica una columna, busca solo en esa columna. */
@@ -124,4 +130,20 @@ export function filterStatusRows(rows: readonly EstadoProveedorReporte[], search
     if (raw === null || raw === undefined || raw === '') return false;
     return normalize(String(raw)).includes(term) || normalize(formatStatusValue(raw, column)).includes(term);
   }));
+}
+
+/** Excel institucional (logo y colores de A&F) con las columnas visibles. */
+export async function downloadStyledStatusWorkbook(rows: readonly EstadoProveedorReporte[], selectedOptional: readonly StatusColumnKey[], processId: string, processCode: string, definitions: readonly StatusColumn[] = statusColumns) {
+  const columns = visibleStatusColumns(selectedOptional, definitions);
+  await downloadStyledWorkbook({
+    title: 'Status de proveedores', processId,
+    fileName: `status-proveedores-${processCode.toLocaleLowerCase('es-PE').replace(/[^a-z0-9]+/g, '-')}`,
+    columns: columns.map((column) => ({ key: column.key, label: column.label, kind: column.kind, width: column.width })),
+    rows: rows.map((row, index) => Object.fromEntries(columns.map((column) => {
+      const raw = rawStatusValue(row, column, index);
+      const value = column.key === 'estado' || column.key === 'subestado' ? formatStatusValue(raw, column) : raw;
+      return [column.key, value === '—' ? null : value ?? null];
+    }))),
+  });
+  return columns.length;
 }

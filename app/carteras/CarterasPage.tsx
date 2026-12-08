@@ -1,3 +1,4 @@
+import { statusLabel, substatusLabel } from '../../services/statusLabels';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../../services/api';
 import { useTenant } from '../../src/tenant/TenantContext';
@@ -20,10 +21,6 @@ function resultMessage(result: ResultadoAsignacion) {
   return `Cambios aplicados: ${parts.join(', ') || 'sin cambios'}. La cartera se actualizó.`;
 }
 
-const statusLabel = (substatus: string) => {
-  const text = (substatus || '').replace(/_/g, ' ').toLocaleLowerCase('es-PE');
-  return text ? text.charAt(0).toLocaleUpperCase('es-PE') + text.slice(1) : '—';
-};
 
 const chip = (active: boolean): CSSProperties => ({ height: '2.25rem', padding: '0 .9rem', borderRadius: '999px', fontSize: '.85rem', fontWeight: 600, cursor: 'pointer', border: `1px solid ${active ? navy : '#dbe3ec'}`, background: active ? navy : '#fff', color: active ? '#fff' : '#374151' });
 const tabStyle = (active: boolean): CSSProperties => ({ height: '2.5rem', border: 0, borderRadius: '.55rem', fontSize: '.85rem', fontWeight: 700, cursor: 'pointer', background: active ? '#fff' : 'transparent', color: active ? navy : '#5b6472', boxShadow: active ? '0 1px 4px rgba(15,23,42,.15)' : 'none' });
@@ -196,7 +193,7 @@ export default function CarterasPage() {
             </div>
             <div className="table-wrapper" style={{ maxHeight: '520px', overflow: 'auto', border: '1px solid #e2e8f0', borderRadius: '.65rem' }}>
               <table className="portfolio-table" style={{ margin: 0 }}>
-                <thead><tr><th style={{ width: '2.5rem' }}><input aria-label="Seleccionar todos los visibles" type="checkbox" checked={allVisibleSelected} onChange={() => setSelected(allVisibleSelected ? selected.filter((id) => !visible.some((provider) => provider.id === id)) : [...new Set([...selected, ...visible.map((provider) => provider.id)])])} /></th><th>Proveedor</th><th>RUC</th><th>Ejecutiva</th><th>Status</th></tr></thead>
+                <thead><tr><th style={{ width: '2.5rem' }}><input aria-label="Seleccionar todos los visibles" type="checkbox" checked={allVisibleSelected} onChange={() => setSelected(allVisibleSelected ? selected.filter((id) => !visible.some((provider) => provider.id === id)) : [...new Set([...selected, ...visible.map((provider) => provider.id)])])} /></th><th>Proveedor</th><th>RUC</th><th>Ejecutiva</th><th>Status</th><th>Sub-Status</th></tr></thead>
                 <tbody>{visible.map((provider) => {
                   const assigned = provider.assignedExecutives || [];
                   const isSelected = selectedSet.has(provider.id);
@@ -205,7 +202,8 @@ export default function CarterasPage() {
                     <td style={{ fontWeight: 600 }}>{provider.legal_name}</td>
                     <td>{provider.tax_id}</td>
                     <td style={{ color: assigned.length ? navy : '#b5161a', fontWeight: assigned.length ? 600 : 700 }}>{assigned.length ? assigned.map((item) => item.name).join(', ') : 'Sin asignar'}</td>
-                    <td>{statusLabel(provider.workflow_substatus)}</td>
+                    <td>{statusLabel(provider.workflow_status) || '—'}</td>
+                    <td>{substatusLabel(provider.workflow_substatus) || '—'}</td>
                   </tr>;
                 })}</tbody>
               </table>
