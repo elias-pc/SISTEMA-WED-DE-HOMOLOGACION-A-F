@@ -55,7 +55,8 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
   }, [filterOpen]);
 
   const definitions = useMemo(() => buildStatusColumns(filterLabels, configuration.evaluationModules || []), [filterLabels, configuration.evaluationModules]);
-  const optionalColumns = useMemo(() => definitions.filter((column) => !column.fixed), [definitions]);
+  // Los módulos de evaluación son columnas propias de la tabla: no se ocultan desde el filtro.
+  const optionalColumns = useMemo(() => definitions.filter((column) => !column.fixed && !column.alwaysVisible), [definitions]);
   const selectedOptional = useMemo(() => optionalColumns.filter((column) => !hiddenColumns.includes(column.key)).map((column) => column.key), [optionalColumns, hiddenColumns]);
   const columns = useMemo(() => visibleStatusColumns(selectedOptional, definitions), [selectedOptional, definitions]);
   const searchColumns = useMemo(() => searchableStatusColumns(definitions), [definitions]);
@@ -87,19 +88,14 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
             <button type="button" className="btn-secondary" aria-expanded={filterOpen} aria-controls="status-column-filter" onClick={() => setFilterOpen((current) => !current)}>Filtrar columnas ({columns.length})</button>
             {filterOpen ? (
               <div id="status-column-filter" className="status-filter-popover">
-                <p className="fixed-column-note"><strong>Columnas fijas:</strong> Nro, RUC y Razón Social.</p>
+                <p className="fixed-column-note"><strong>Columnas fijas:</strong> Nro, RUC, Razón Social y los módulos de evaluación.</p>
                 <div className="column-selector-actions">
                   <button type="button" onClick={() => setHiddenColumns([])}>Mostrar todas</button>
                   <button type="button" onClick={() => setHiddenColumns(optionalColumns.map((column) => column.key))}>Solo columnas fijas</button>
                 </div>
-                {[{ title: 'Información del proveedor', items: optionalColumns.filter((column) => !column.key.startsWith('modulo:')) }, { title: 'Módulos de evaluación', items: optionalColumns.filter((column) => column.key.startsWith('modulo:')) }].filter((group) => group.items.length).map((group) => (
-                  <div key={group.title} className="column-option-group">
-                    <h4>{group.title}</h4>
-                    <div className="column-option-grid" role="group" aria-label={group.title}>
-                      {group.items.map((column) => <label key={column.key}><input type="checkbox" checked={selectedOptional.includes(column.key)} onChange={() => toggleColumn(column.key)} />{column.label}</label>)}
-                    </div>
-                  </div>
-                ))}
+                <div className="column-option-grid" role="group" aria-label="Seleccionar columnas opcionales">
+                  {optionalColumns.map((column) => <label key={column.key}><input type="checkbox" checked={selectedOptional.includes(column.key)} onChange={() => toggleColumn(column.key)} />{column.label}</label>)}
+                </div>
               </div>
             ) : null}
           </div>

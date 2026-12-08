@@ -9,6 +9,8 @@ export interface StatusColumn {
   key: StatusColumnKey;
   label: string;
   fixed: boolean;
+  /** Siempre visible y fuera del filtro de columnas (columnas de módulos de evaluación). */
+  alwaysVisible?: boolean;
   kind: StatusColumnKind;
   width: number;
 }
@@ -17,7 +19,7 @@ export function buildStatusColumns(filterLabels: readonly string[] = [], evaluat
   const [filter1 = 'Filtro'] = filterLabels;
   // Una columna por cada módulo configurado para la empresa; sin módulos se muestra la columna general.
   const moduleColumns: StatusColumn[] = evaluationModules.length
-    ? evaluationModules.map((name) => ({ key: `modulo:${name}` as StatusColumnKey, label: name, fixed: false, kind: 'number' as const, width: Math.max(10, Math.min(22, name.length + 4)) }))
+    ? evaluationModules.map((name) => ({ key: `modulo:${name}` as StatusColumnKey, label: name, fixed: false, alwaysVisible: true, kind: 'number' as const, width: Math.max(10, Math.min(22, name.length + 4)) }))
     : [{ key: 'modulos', label: 'Módulos', fixed: false, kind: 'text', width: 28 }];
   return [
   { key: 'numero', label: 'Nro', fixed: true, kind: 'number', width: 6 },
@@ -43,7 +45,7 @@ export const optionalStatusColumnKeys = statusColumns.filter((column) => !column
 
 export function visibleStatusColumns(selectedOptional: readonly StatusColumnKey[], definitions: readonly StatusColumn[] = statusColumns) {
   const selected = new Set(selectedOptional);
-  return definitions.filter((column) => column.fixed || selected.has(column.key));
+  return definitions.filter((column) => column.fixed || column.alwaysVisible || selected.has(column.key));
 }
 
 export function rawStatusValue(row: EstadoProveedorReporte, column: StatusColumn, index: number) {
