@@ -9,17 +9,23 @@ export interface StatusColumn {
   key: StatusColumnKey;
   label: string;
   fixed: boolean;
-  /** Siempre visible y fuera del filtro de columnas (columnas de módulos de evaluación). */
+  /** Siempre visible y fuera del filtro de columnas (la columna-botón «Módulos»). */
   alwaysVisible?: boolean;
+  /** Columna de un módulo de evaluación: se abre desde el botón «Módulos», no desde el filtro. */
+  module?: boolean;
+  /** En la columna «Módulos»: módulos configurados para la empresa. */
+  moduleNames?: readonly string[];
   kind: StatusColumnKind;
   width: number;
 }
 
 export function buildStatusColumns(filterLabels: readonly string[] = [], evaluationModules: readonly string[] = []): readonly StatusColumn[] {
   const [filter1 = 'Filtro'] = filterLabels;
-  // Una columna por cada módulo configurado para la empresa; sin módulos se muestra la columna general.
+  // «Módulos» es un botón que abre los módulos configurados para la empresa; cada módulo elegido
+  // se agrega como columna a su derecha. Sin módulos configurados queda la columna general.
   const moduleColumns: StatusColumn[] = evaluationModules.length
-    ? evaluationModules.map((name) => ({ key: `modulo:${name}` as StatusColumnKey, label: name, fixed: false, alwaysVisible: true, kind: 'number' as const, width: Math.max(10, Math.min(22, name.length + 4)) }))
+    ? [{ key: 'modulos', label: 'Módulos', fixed: false, alwaysVisible: true, moduleNames: [...evaluationModules], kind: 'text', width: 18 },
+      ...evaluationModules.map((name) => ({ key: `modulo:${name}` as StatusColumnKey, label: name, fixed: false, module: true, kind: 'number' as const, width: Math.max(10, Math.min(22, name.length + 4)) }))]
     : [{ key: 'modulos', label: 'Módulos', fixed: false, kind: 'text', width: 28 }];
   return [
   { key: 'numero', label: 'Nro', fixed: true, kind: 'number', width: 6 },
@@ -51,6 +57,10 @@ export function visibleStatusColumns(selectedOptional: readonly StatusColumnKey[
 export function rawStatusValue(row: EstadoProveedorReporte, column: StatusColumn, index: number) {
   if (column.key === 'numero') return index + 1;
   if (column.key.startsWith('modulo:')) return row.puntajesModulos?.[column.key.slice('modulo:'.length)] ?? null;
+  if (column.key === 'modulos' && column.moduleNames) {
+    const evaluated = column.moduleNames.filter((name) => row.puntajesModulos?.[name] !== undefined && row.puntajesModulos?.[name] !== null).length;
+    return evaluated ? `${evaluated} de ${column.moduleNames.length} evaluados` : 'Sin evaluar';
+  }
   return row[column.key as Exclude<StatusColumnKey, 'numero' | `modulo:${string}`>];
 }
 
