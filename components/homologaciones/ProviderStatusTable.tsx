@@ -92,9 +92,14 @@ function ProviderStatusTable({ processId, processCode, filterLabels, companyId, 
                   <button type="button" onClick={() => setHiddenColumns([])}>Mostrar todas</button>
                   <button type="button" onClick={() => setHiddenColumns(optionalColumns.map((column) => column.key))}>Solo columnas fijas</button>
                 </div>
-                <div className="column-option-grid" role="group" aria-label="Seleccionar columnas opcionales">
-                  {optionalColumns.map((column) => <label key={column.key}><input type="checkbox" checked={selectedOptional.includes(column.key)} onChange={() => toggleColumn(column.key)} />{column.label}</label>)}
-                </div>
+                {[{ title: 'Información del proveedor', items: optionalColumns.filter((column) => !column.key.startsWith('modulo:')) }, { title: 'Módulos de evaluación', items: optionalColumns.filter((column) => column.key.startsWith('modulo:')) }].filter((group) => group.items.length).map((group) => (
+                  <div key={group.title} className="column-option-group">
+                    <h4>{group.title}</h4>
+                    <div className="column-option-grid" role="group" aria-label={group.title}>
+                      {group.items.map((column) => <label key={column.key}><input type="checkbox" checked={selectedOptional.includes(column.key)} onChange={() => toggleColumn(column.key)} />{column.label}</label>)}
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : null}
           </div>
